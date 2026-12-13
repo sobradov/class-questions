@@ -307,14 +307,12 @@ html.size-2 .door-name, html.size-3 .door-name{overflow-wrap:anywhere}
 /* ---------- December 19 version ---------- */
 .small-lead{font-size:1rem;margin:0 0 .35rem}
 .list-title{margin-top:1.6rem}
-.tag.ai{border-color:var(--sky);color:var(--sky)}
 .tag.mine{border-color:var(--cream)}
 .hands.vote{cursor:pointer;min-height:4.4rem;justify-content:center}
 .hands.vote .n{font-size:1.7rem}
 .hands.vote .t{font-size:.9rem}
 .hands.own{justify-content:center;min-height:3rem;border-style:dashed}
 .hands.own .t{font-size:.8rem;color:var(--muted)}
-.q.ai .q-text{font-style:normal}
 #mark-list{min-height:14rem;font-family:var(--sans);font-size:.9rem}
 .signin-btn{display:inline-flex;align-items:center;gap:.5rem}
 .signin-btn .go-icon{width:1.2em;height:1.2em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -637,7 +635,7 @@ var store = (function(){
       return t ? rpc("cq_sign_out", {p_token: t}).then(function(){ return true; }, function(){ return true; }) : Promise.resolve(true);
     },
     state: safely(function(){ return rpc("cq_state", {p_token: tok()}); }),
-    ask: safely(function(text, guest){ return rpc("cq_ask", {p_token: tok(), p_text: text, p_guest: !!guest}); }),
+    ask: safely(function(text){ return rpc("cq_ask", {p_token: tok(), p_text: text}); }),
     edit: safely(function(id, text){ return rpc("cq_edit", {p_token: tok(), p_question: id, p_text: text}); }),
     del: safely(function(id){ return rpc("cq_delete", {p_token: tok(), p_question: id}); }),
     vote: safely(function(id){ return rpc("cq_vote", {p_token: tok(), p_question: id}); })
@@ -648,11 +646,10 @@ var store = (function(){
    2. PAGE
    ===================================================================== */
 var app = document.getElementById("app");
-var AI_NAME = "Claude (AI)";
 var S = {
   me: null,
   st: null,               // what the database sent: closing times, questions, my votes
-  drafts: {ask: "", guest: ""},
+  drafts: {ask: ""},
   editing: null,          // {id, text}
   confirmDel: null,       // question id
   msg: "",
@@ -665,7 +662,6 @@ var S = {
 function route(){
   var x = location.hash.replace(/^#\/?/, "");
   if (x === "ask") return {name: "ask"};
-  if (x === "guest") return {name: "guest"};
   return {name: "list"};
 }
 function go(hash){ if (location.hash === hash) render(); else location.hash = hash; }
@@ -717,8 +713,7 @@ function dayPacific(ms){
   catch (e) { return when(ms); }
 }
 function plural(n, one, many){ return n + " " + (n === 1 ? one : many); }
-function myQuestions(){ return S.st.questions.filter(function(q){ return q.mine && !q.ai; }); }
-function guestQuestions(){ return S.st.questions.filter(function(q){ return q.ai; }); }
+function myQuestions(){ return S.st.questions.filter(function(q){ return q.mine; }); }
 
 function render(){
   app.textContent = "";
@@ -728,8 +723,7 @@ function render(){
   if (S.msg) add(app, h("p", {class: "err", role: "alert"}, S.msg));
   if (!S.st) { add(app, h("p", {class: "muted"}, "Loading the questions.")); return; }
   var r = route();
-  if (r.name === "ask" && S.st.posting && myQuestions().length < S.st.max_questions) add(app, askScreen(false));
-  else if (r.name === "guest" && S.me.owner && S.st.posting && guestQuestions().length < S.st.max_questions) add(app, askScreen(true));
+  if (r.name === "ask" && S.st.posting && myQuestions().length < S.st.max_questions) add(app, askScreen());
   else add(app, listScreen());
 }
 
@@ -842,17 +836,6 @@ function myPart(){
     h("p", {class: "hint"}, "Tap Vote on a question. A second tap takes the vote back. The votes are counted and shown when voting closes."));
 }
 
-/* For the Candidate who runs the page: the AI guest's questions are posted here, and marked as an AI's. */
-function guestPart(){
-  var st = S.st, n = guestQuestions().length;
-  if (!S.me.owner || !st.posting) return null;
-  return h("div", {class: "held", id: "guest-part"},
-    h("h2", null, "AI guest"),
-    h("p", null, "Only you see this box. A question posted here appears under the name " + AI_NAME + ", marked as written by an AI. " + n + " of " + st.max_questions + " posted."),
-    n < st.max_questions
-      ? h("div", {class: "row"}, h("button", {type: "button", id: "guest-open", class: "btn", onclick: function(){ go("#/guest"); }}, "Post a question from " + AI_NAME)) : null);
-}
-
 function voteControl(q, rank){
   var st = S.st;
   if (st.done){
@@ -861,7 +844,7 @@ function voteControl(q, rank){
       h("span", {class: "n"}, String(q.votes)), h("span", {class: "t"}, q.votes === 1 ? "vote" : "votes"));
   }
   if (q.mine){
-    return h("div", {class: "hands own", "data-quiet": ""}, h("span", {class: "t"}, q.ai ? "AI guest" : "Yours"));
+    return h("div", {class: "hands own", "data-quiet": ""}, h("span", {class: "t"}, "Yours"));
   }
   return h("button", {type: "button", class: "hands vote", "aria-pressed": q.voted ? "true" : "false",
     "aria-label": q.voted ? "Voted. Tap to take your vote back." : "Vote for this question",
@@ -899,17 +882,16 @@ function editor(q){
 }
 
 function questionAloud(q){
-  return q.text + (/[.?!]$/.test(q.text.trim()) ? " " : ". ") + "From " + q.author.replace(/\.$/, "") + (q.ai ? ", written by an AI." : ".");
+  return q.text + (/[.?!]$/.test(q.text.trim()) ? " " : ". ") + "From " + q.author.replace(/\.$/, "") + ".";
 }
 
 function questionRow(q, i){
   var editing = S.editing && S.editing.id === q.id;
-  return h("article", {class: "q" + (q.ai ? " ai" : ""), "data-id": q.id},
+  return h("article", {class: "q", "data-id": q.id},
     voteControl(q, i + 1),
     h("div", {class: "q-body"},
       h("div", null,
-        q.ai ? h("span", {class: "tag ai"}, "Written by an AI") : null,
-        (q.mine && !q.ai) ? h("span", {class: "tag mine"}, "Your question") : null),
+        q.mine ? h("span", {class: "tag mine"}, "Your question") : null),
       editing ? editor(q) : h("p", {class: "q-text"}, q.text),
       h("div", {class: "meta-row"},
         h("p", {class: "meta"}, q.author + ", " + ago(q.at) + (q.edited ? ", changed" : "") + "."),
@@ -923,7 +905,7 @@ function listText(){
   var lines = ["Class Questions for the session on December 19", "In the order of the class's votes.", ""];
   S.st.questions.forEach(function(q, i){
     lines.push((i + 1) + ". " + q.text.replace(/\s+/g, " ").trim());
-    lines.push("   " + plural(q.votes, "vote", "votes") + ". From " + q.author.replace(/\.$/, "") + (q.ai ? " (written by an AI)" : "") + ".");
+    lines.push("   " + plural(q.votes, "vote", "votes") + ". From " + q.author.replace(/\.$/, "") + ".");
     lines.push("");
   });
   return lines.join("\n").trim() + "\n";
@@ -952,7 +934,6 @@ function listScreen(){
   return h("div", null,
     statusBox(),
     myPart(),
-    guestPart(),
     markBox(),
     h("h2", {class: "list-title"}, st.done ? "The questions, most voted first" : "The questions"),
     (!st.done && qs.length > 1) ? h("p", {class: "hint"}, "The questions stand in a mixed order, different for each person, so that no question gains from standing first.") : null,
@@ -961,8 +942,8 @@ function listScreen(){
       st.posting ? h("p", {class: "muted"}, "Ask the first one with the button above.") : null));
 }
 
-function askScreen(guest){
-  var key = guest ? "guest" : "ask";
+function askScreen(){
+  var key = "ask";
   var ta = h("textarea", {id: "ask-text", oninput: function(e){ S.drafts[key] = e.target.value; }});
   ta.value = S.drafts[key];
   setTimeout(function(){ ta.focus(); }, 0);
@@ -970,12 +951,11 @@ function askScreen(guest){
       ev.preventDefault();
       var t = S.drafts[key].trim();
       if (!t) { S.msg = "Write or dictate your question first."; render(); return; }
-      store.ask(t, guest).then(function(){ S.drafts[key] = ""; S.msg = ""; go("#/"); return refresh(); }).catch(oops);
+      store.ask(t).then(function(){ S.drafts[key] = ""; S.msg = ""; go("#/"); return refresh(); }).catch(oops);
     }},
     h("p", null, h("a", {href: "#/"}, "Back to all questions")),
-    h("h2", null, guest ? "A question from " + AI_NAME : "Ask a question"),
-    guest ? h("p", {class: "hint"}, "It will show under the name " + AI_NAME + ", marked as written by an AI.") : null,
-    h("label", {for: "ask-text"}, guest ? "The AI guest's question" : "Your question"), ta,
+    h("h2", null, "Ask a question"),
+    h("label", {for: "ask-text"}, "Your question"), ta,
     dictateRow(ta, function(v){ S.drafts[key] = v; }),
     h("p", {class: "hint"}, "One question in each post. Keep it short: Mark answers it live in the session. If it is about one seminar, say which."),
     h("div", {class: "row gap"},
